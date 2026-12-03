@@ -1,0 +1,13 @@
+{
+  "name": "langgraph-mini-project",
+  "private": true,
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
+  "packageManager": "npm@11.19.0",
+  "workspaces": ["backend", "frontend", "mcp-server"],
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}
