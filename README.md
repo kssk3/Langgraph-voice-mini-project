@@ -1,6 +1,6 @@
 # 음성 비즈니스 메일 에이전트 (LangGraph TypeScript 미니 프로젝트)
 
-짧은 한국어 음성 메모에서 **수신자·용건·마감 기한**을 추출해 메일 초안을 검수하고, 기준을 통과한 초안을 **모의 발송**하는 학습 프로젝트입니다. 현재 백엔드 그래프는 고정 전사문과 테스트 대역으로 실행할 수 있습니다.
+짧은 한국어 음성 메모에서 **수신자·용건·마감 기한**을 추출해 메일 초안을 검수하고, 기준을 통과한 초안을 **모의 발송**하는 학습 프로젝트입니다. 백엔드 그래프는 고정 전사문과 테스트 대역으로 실행할 수 있으며, Gemini 전사와 OpenAI 추출·검수는 별도 스크립트로 실습할 수 있습니다.
 
 > 예: "김민수 님께 12월 7일 오후 3시까지 회의 안건을 보내 달라고 요청해 줘" → 수신 주소, 제목·본문, 품질 점수, 보완 횟수, 모의 발송 결과
 
@@ -61,10 +61,10 @@ flowchart TD
 ├── backend/        LangGraph 에이전트 (TypeScript, 4계층 DDD)
 │   ├── src/domain/          값 객체: EmailAddress, EmailDraft, DraftReview, Contact
 │   ├── src/application/     포트(인터페이스), 유스케이스, 검수 정책, Zod 스키마, 오류
-│   ├── src/infrastructure/  graph/(상태·노드·그래프), memory/(메모리 주소록·모의 발송)
+│   ├── src/infrastructure/  graph/(상태·노드·그래프), memory/(메모리 주소록·모의 발송), gemini/·openai/(모델 어댑터)
 │   ├── src/presentation/    HTTP 계층 (5단계 예정)
 │   ├── test/                테스트 대역(fakes)과 단계별 테스트
-│   ├── scripts/run-fixed.ts 고정 데이터로 그래프를 한 번 돌려 보는 스크립트
+│   ├── scripts/             고정 그래프(run-fixed), 실제 모델 실습(try-extract, try-transcribe)
 │   └── docs/handcoding/     단계별 손코딩 가이드, 공통 오류 코드
 ├── frontend/       Next.js 16 화면과 API 프록시 (파일·샘플 음성 제출, 결과·이력 조회)
 ├── mcp-server/     MCP stdio 서버 (도구 2개: 처리, 이력 조회)
@@ -79,11 +79,19 @@ flowchart TD
 | 백엔드 0단계 · 개발 환경 | npm 워크스페이스 3개와 PostgreSQL Compose 설정 | `npm ls --workspaces --depth=0` |
 | 백엔드 1단계 · 고정 입력 | 테스트 대역으로 수신자 매칭, 초안 검수, 모의 발송 재현 | `npm test -w backend` |
 | 백엔드 2단계 · 보완 루프와 이력 | 조건부 분기, 보완 한도, 검토 보류, 메모리 체크포인트 이력 구현 | `npm test -w backend` (1~2단계 9개) |
-| 백엔드 3~5단계 · 모델, PostgreSQL, REST API | 실습 단계 예정 | [백엔드 구현 로드맵](backend/ROADMAP.md) |
+| 백엔드 3단계 · 모델 | Gemini WAV/MP3 전사, OpenAI 추출·검수·보완 어댑터, 비교용 OpenAI 전사기 구현 | [모델별 실습 스크립트](backend/docs/handcoding/03-real-model.md#확인하기). 실제 응답 확인과 그래프 연결이 남아 있습니다. |
+| 백엔드 4~5단계 · PostgreSQL과 REST API | Compose와 라이브러리 준비. 체크포인트·주소록 저장 및 Fastify 서버 구현 예정 | [백엔드 구현 로드맵](backend/ROADMAP.md) |
 | 프론트엔드 | 업로드·샘플 실행·결과·이력 화면과 HTTP 프록시 구현 | `npm run typecheck -w frontend` |
 | MCP 서버 | 처리·이력 도구 구현, 가짜 HTTP 백엔드와 stdio 통신 검증 | `npm test -w mcp-server` (10개) |
 
 현재 음성 메일의 분기와 이력은 백엔드 테스트로 재현할 수 있습니다. 화면과 MCP의 실제 음성 처리 요청은 5단계 REST API가 제공된 뒤 연결합니다. 백엔드 연결에 실패하면 두 클라이언트는 `BACKEND_UNAVAILABLE` 오류를 표시합니다.
+
+### 남은 작업
+
+1. **3단계 · 모델 응답 검증**. 동일한 한국어 메모로 전사문과 추출된 수신자·용건·기한을 대조하고, 검수 점수와 보완된 제목·본문을 확인합니다.
+2. **4단계 · PostgreSQL 저장**. 체크포인트와 연락처 저장소를 연결한 뒤 프로세스를 재시작해 같은 `thread_id`의 이력과 연락처 재사용을 확인합니다.
+3. **5단계 · Fastify 연결**. 업로드와 이력 조회 API를 작성하고 모델·저장소·그래프를 조립합니다. HTTP 요청으로 모의 발송, 검토 보류, 잘못된 파일, 중복 ID를 검증합니다.
+4. **6단계 · 클라이언트 통합 검증**. Next.js와 MCP에서 같은 실제 백엔드로 음성 메모를 제출하고 결과와 이력을 조회합니다.
 
 ## 실행
 
@@ -104,6 +112,13 @@ npm ci
 | `npm run dev -w frontend` | 화면 실행 → http://127.0.0.1:3000 |
 | `npm test -w mcp-server` | MCP 서버를 자식 프로세스로 띄워 stdio로 검증 |
 | `docker compose up -d --wait postgres` | 4단계 실습용 PostgreSQL 시작 (127.0.0.1:5433) |
+
+모델 실습에 필요한 키를 `backend/.env`에 설정한 뒤 프로젝트 루트에서 실행합니다. 첫 명령은 예시 전사문으로 추출과 검수를 호출하고, 둘째 명령은 저장소의 샘플 WAV를 Gemini에 전송합니다. 호출 비용은 사용하는 계정과 모델 설정에 따릅니다.
+
+```bash
+node --env-file=backend/.env --import tsx backend/scripts/try-extract.ts
+node --env-file=backend/.env --import tsx backend/scripts/try-transcribe.ts frontend/public/sample-memo.wav
+```
 
 MCP 클라이언트 등록 방법은 [mcp-server/README.md](mcp-server/README.md)에 있습니다.
 

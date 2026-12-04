@@ -1,19 +1,19 @@
 # 3단계. 실제 모델 연결
 
-> 완료 기준: Zod 검증을 통과한 Luna 응답과, 실제 WAV에서 추출한 수신자·용건·마감 기한을 각각 확인한다.
+> 완료 기준: WAV의 녹음 내용, 전사문, 추출된 수신자·용건·마감 기한을 대조한다. 검수에서 1~5 정수 점수를 받고, 보완으로 제목과 본문을 바꿔도 기한이 유지되는지 확인한다.
 
-로드맵 순서대로 **① 텍스트 전사문 → Luna 구조화 응답**을 먼저 확인하고, **② 실제 WAV 전사**를 따로 확인한 뒤, 3단계 끝에서 둘을 그래프에 꽂는다. 그래프와 노드 코드는 바꾸지 않는다. 포트의 구현만 바뀐다.
+로드맵 순서대로 **① 예시 전사문 → OpenAI 추출·검수**를 먼저 확인하고, **② 실제 WAV → Gemini 전사**를 따로 확인한다. 두 어댑터와 실습 스크립트는 저장소에 있다. 실제 모델 응답 확인과 두 포트 구현을 그래프에 주입하는 작업이 남아 있다. 서버에서의 조립은 5단계 `main.ts`에서 다룬다.
 
-> ⚠️ 이 단계의 스크립트는 **실제 API를 호출한다**. `try-extract.ts`는 `OPENAI_API_KEY`로 Luna를 부르며 비용이 든다. `try-transcribe.ts`는 `GOOGLE_API_KEY`로 Gemini를 부르며 무료 등급으로 쓸 수 있다. 참고 코드는 오프라인으로 요청 형식만 확인했고 실제 호출은 하지 않았다.
+> 이 단계의 스크립트는 실제 API를 호출하며 계정에 따라 비용이 발생할 수 있다. `try-extract.ts`에는 `OPENAI_API_KEY`, `try-transcribe.ts`에는 `GOOGLE_API_KEY`가 필요하다. 참고 코드에서 확인한 범위는 오프라인 요청 형식이다.
 
-> 🎙️ **음성 전사는 Gemini `gemini-3.5-flash-lite`, 텍스트 작업은 OpenAI Luna가 맡는다.** 전사 스크립트(②)는 `GOOGLE_API_KEY`만 있으면 무료 등급으로 돌릴 수 있다.
+스크립트 기본값은 음성 전사 `gemini-3.5-flash-lite`, 텍스트 작업 `gpt-6-luna`다. `GEMINI_AUDIO_MODEL`과 `OPENAI_TEXT_MODEL`로 계정에서 사용할 모델을 지정할 수 있다.
 
 ## 준비: Gemini 패키지와 키
 
-[Google AI Studio](https://aistudio.google.com/apikey)에서 API 키를 발급해 `backend/.env`의 `GOOGLE_API_KEY=`에 넣는다. 그다음 프로젝트 루트에서 LangChain의 Gemini 연동 패키지를 설치한다. 참고 코드는 `2.3.6`으로 검증했다.
+[Google AI Studio](https://aistudio.google.com/apikey)에서 발급한 키는 `backend/.env`의 `GOOGLE_API_KEY`에 넣는다. 현재 워크스페이스에는 `@langchain/google-genai` `2.3.6`이 등록되어 있다. 프로젝트 루트에서 의존성을 설치한다.
 
 ```bash
-npm install @langchain/google-genai@2.3.6 -w backend
+npm ci
 ```
 
 ## 파일 (타이핑 순서)
@@ -39,7 +39,7 @@ export class ModelUnavailableError extends Error {
 import { ModelUnavailableError } from "../application/errors.js";
 import { DomainError } from "../domain/domain-error.js";
 
-// OpenAI·Gemini SDK 예외를 애플리케이션이 아는 오류로 바꿔 HTTP 502로 이어지게 한다.
+// OpenAI·Gemini SDK 예외를 애플리케이션 오류로 변환한다. HTTP 502 매핑은 5단계에서 구현한다.
 export async function callModel<T>(label: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
@@ -246,7 +246,7 @@ export class OpenAiTranscriber implements Transcriber {
 
 ### 7. `backend/scripts/try-extract.ts` — 새 파일
 
-로드맵 순서대로 **텍스트 → 구조화 응답**만 먼저 확인한다. 실패 원인을 오디오와 분리할 수 있다. **Zod 경계 ④:** `withStructuredOutput`이 모델 응답을 `schemas.ts`로 파싱하고, 어기면 `ModelUnavailableError`(→ 502)가 된다.
+로드맵 순서대로 **텍스트 → 구조화 응답**만 먼저 확인한다. 실패 원인을 오디오와 분리할 수 있다. **Zod 경계 ④:** `withStructuredOutput`이 모델 응답을 `schemas.ts`로 파싱하고, 어기면 `ModelUnavailableError`가 된다. HTTP 502 응답은 5단계에서 연결한다.
 
 ```ts
 // 3단계 ①: 전사문 예시로 Luna 구조화 응답만 확인한다. (OPENAI_API_KEY 필요, 호출 비용 발생)
@@ -269,8 +269,9 @@ console.log("review", { score: review.score, feedback: review.feedback });
 
 ```ts
 // 3단계 ②: 내용을 아는 WAV/MP3 한 건을 Gemini로 전사한다. (GOOGLE_API_KEY 필요, 무료 등급 가능)
-// 사용법: npx tsx --env-file=.env scripts/try-transcribe.ts memo.wav
+// 프로젝트 루트에서 실행: node --env-file=backend/.env --import tsx backend/scripts/try-transcribe.ts memo.wav
 import { readFile } from "node:fs/promises";
+import { extname } from "node:path";
 import { z } from "zod";
 import { GeminiTranscriber } from "../src/infrastructure/gemini/gemini-transcriber.js";
 
@@ -287,9 +288,13 @@ const env = z
 const path = process.argv[2];
 if (!path) throw new Error("오디오 파일 경로를 넘겨야 한다");
 
+// 여기서는 확장자를 확인한다. 5단계 업로드에서는 매직 바이트로 검사한다.
+const extension = extname(path).toLowerCase();
+if (extension !== ".wav" && extension !== ".mp3") {
+  throw new Error("WAV 또는 MP3 파일만 지원한다");
+}
+const format = extension === ".mp3" ? "mp3" : "wav";
 const data = await readFile(path);
-// 5단계에서 매직 바이트 판별로 바꾼다. 지금은 확장자로 충분하다.
-const format = path.toLowerCase().endsWith(".mp3") ? "mp3" : "wav";
 
 const transcriber = new GeminiTranscriber(env.GEMINI_AUDIO_MODEL, env.GOOGLE_API_KEY);
 console.log(await transcriber.transcribe({ data, format }));
@@ -297,21 +302,23 @@ console.log(await transcriber.transcribe({ data, format }));
 
 ## 확인하기
 
-① 전사문 예시로 Luna만 호출한다.
+프로젝트 루트에서 실행한다.
+
+① 예시 전사문으로 OpenAI 추출과 검수를 호출한다.
 
 ```bash
-cd backend && npx tsx --env-file=.env scripts/try-extract.ts
+node --env-file=backend/.env --import tsx backend/scripts/try-extract.ts
 ```
 
 `facts.recipientName`이 `김민수`, `deadline`이 원문 문구(`12월 7일 오후 3시` 등)이고, `review.score`가 1~5 정수인지 본다. 스키마를 어기면 `ModelUnavailableError`가 나며 `cause`에 Zod 오류가 들어 있다.
 
-② 내용을 아는 짧은 한국어 WAV를 녹음하고 전사한다. (예: "김민수 님께 12월 7일 오후 3시까지 회의 안건을 보내 달라고 요청해 줘")
+② 저장소의 샘플 WAV나 내용을 아는 자신의 한국어 WAV·MP3 녹음 파일을 전사한다. 지원하지 않는 확장자는 파일을 읽기 전에 오류로 안내한다.
 
 ```bash
-cd backend && npx tsx --env-file=.env scripts/try-transcribe.ts ~/Desktop/memo.wav
+node --env-file=backend/.env --import tsx backend/scripts/try-transcribe.ts frontend/public/sample-memo.wav
 ```
 
-③ 두 호출을 그래프에 연결한 확인은 5단계의 `main.ts`에서 한다. 미리 보고 싶다면 `scripts/run-fixed.ts`를 복사해 `FixedTranscriber`, `ScriptedMailWriter` 대신 `GeminiTranscriber`, `await OpenAiMailWriter.create(...)`를 넣고, 컨텍스트에 실제 파일 바이트를 넘겨 본다.
+③ 보완까지 확인하려면 터미널 실습에서 ②의 전사문을 `OpenAiMailWriter.extract()`에 넘긴다. 결과 초안을 검수한 뒤 `refine(transcript, draft, review)`로 제목·본문과 기한을 비교한다. `try-extract.ts`는 추출과 검수까지 실행한다. 두 호출을 그래프와 함께 검증하는 단계에서는 `GeminiTranscriber`와 `OpenAiMailWriter`를 각 포트에 주입하고 실제 파일 바이트를 전달한다.
 
 녹음 내용, 전사문, 추출된 수신자·용건·기한을 나란히 적어 두면 6단계 인계 자료가 된다.
 
@@ -327,7 +334,7 @@ cd backend && npx tsx --env-file=.env scripts/try-transcribe.ts ~/Desktop/memo.w
 
 - **오디오를 보냈는데 OpenAI가 400으로 거부**: 오디오 블록을 `content`에 넣었다. `contentBlocks`로 옮긴다.
 - **MP3인데 WAV로 처리됨**: MIME 타입을 `audio/mpeg`로 넘겼다. `audio/mp3`로 고정한다.
-- **`OPENAI_API_KEY` / `GOOGLE_API_KEY` 누락**: `--env-file=.env`를 빠뜨렸거나 `.env`의 값이 비어 있다.
-- **모델 이름 오류**: `.env`의 `OPENAI_TEXT_MODEL`, `GEMINI_AUDIO_MODEL` 값을 확인한다. `gemini-3.5-flash`는 존재하지 않는 이름이다(`-lite`까지 써야 한다).
+- **`OPENAI_API_KEY` / `GOOGLE_API_KEY` 누락**: 프로젝트 루트에서 `--env-file=backend/.env`를 지정했는지, 해당 파일의 키 값이 비어 있지 않은지 확인한다.
+- **모델 이름 오류**: `.env`의 `OPENAI_TEXT_MODEL`, `GEMINI_AUDIO_MODEL` 값과 계정에서 해당 모델을 사용할 수 있는지 확인한다.
 - **Gemini 429 `RESOURCE_EXHAUSTED`**: 무료 등급의 분당·일당 요청 한도를 넘었다. 잠시 기다리거나 [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)에서 현재 한도를 확인한다.
 - **`ModelUnavailableError`인데 원인을 모르겠다**: `error.cause`를 출력한다. 스키마 위반이면 Zod 이슈 목록이, 네트워크 문제면 SDK 오류가 들어 있다.

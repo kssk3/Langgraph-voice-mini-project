@@ -1,6 +1,6 @@
 # 음성 비즈니스 메일 에이전트 구현 계획
 
-**1인 학습 프로젝트.** [PROJECT.md](./PROJECT.md)를 과제 명세로 사용하고, 프로젝트 소유자가 TypeScript 백엔드를 손코딩한다. Next.js 화면과 독립 모듈 `mcp-server/`(stdio)는 공통 백엔드 API 계약으로 구현했다. 실제 음성, PostgreSQL, Fastify를 백엔드에 연결한 뒤 두 클라이언트와 통합 검증한다. 구현 현황과 재현 명령은 [README](./README.md#현재-구현-상태)에서 확인할 수 있다.
+**1인 학습 프로젝트.** [PROJECT.md](./PROJECT.md)를 과제 명세로 사용하고, 프로젝트 소유자가 TypeScript 백엔드를 손코딩한다. 고정 그래프, 모델 어댑터, Next.js 화면과 독립 모듈 `mcp-server/`(stdio)를 작성했다. 실제 모델 응답을 확인하고 모델·PostgreSQL·Fastify를 조립한 뒤 두 클라이언트와 통합 검증한다. 구현 현황과 재현 명령은 [README](./README.md#현재-구현-상태)에서 확인할 수 있다.
 
 ## 목표와 첫 실습
 
@@ -86,7 +86,7 @@ flowchart TD
 
 ## 로컬 환경
 
-이 계획을 수정한 환경에서는 Node.js `24.21.0`과 npm `11.19.0`으로 두 워크스페이스의 의존성을 설치했다. TypeScript `5.9.3`이 양쪽 설정을 읽었고, Fastify와 multipart가 함께 로드됐다. PostgreSQL `17.12`는 `healthy` 상태였으며 `backend/.env`의 접속 URL로 `SELECT 1`에 성공했다. 모델 호출, 체크포인트 저장, HTTP 서버·화면 실행은 각 구현 단계에서 검증한다.
+초기 환경 점검에서는 Node.js `24.21.0`과 npm `11.19.0`으로 의존성을 설치했다. TypeScript `5.9.3`과 Fastify·multipart 로드를 확인했다. 당시 PostgreSQL `17.12`가 `healthy` 상태였으며 `backend/.env`의 접속 URL로 `SELECT 1`에 성공했다. 현재 워크스페이스는 `backend`, `frontend`, `mcp-server` 세 개다. 실제 모델 응답, 체크포인트 저장, 클라이언트와 백엔드 간 요청은 각각의 연동 단계에서 검증한다.
 
 | 설정 | 사용 방법 |
 | --- | --- |

@@ -4,7 +4,7 @@
 
 ## 이 가이드를 쓰는 방법
 
-현재 저장소에서 1~2단계는 `npm test -w backend`로 확인할 수 있다. 아래 단계 문서의 예시는 각 단계에서 코드를 작성하던 시점의 참고 코드다. 저장소의 실행 방법과 연동 상태는 [현재 구현 상태](../../../README.md#현재-구현-상태)를 참고한다.
+현재 저장소에서 1~2단계는 `npm test -w backend`로 확인할 수 있다. 3단계에는 모델 어댑터와 개별 실습 스크립트가 있다. 실제 모델 응답을 확인하는 명령은 [3단계 확인하기](./03-real-model.md#확인하기)에 있다. 4단계 이후의 예시는 해당 단계에서 작성할 참고 코드다. 저장소의 연동 상태는 [현재 구현 상태](../../../README.md#현재-구현-상태)를 참고한다.
 
 1. **단계 문서를 위에서 아래로** 따라간다. 파일 순서는 "의존받는 쪽 먼저"(도메인 → 애플리케이션 → 인프라 → 테스트)로 정렬했다. 그래서 각 파일을 다 쓴 시점에 `npm run typecheck -w backend`가 통과해야 한다.
 2. 복사·붙여넣기보다 **직접 타이핑**한다. 각 코드 위의 설명을 먼저 읽고, 타이핑하면서 "이 줄이 없으면 무엇이 깨질까"를 생각해 본다.
@@ -52,7 +52,7 @@ backend/
 │   │   │   ├── build-graph.ts
 │   │   │   └── langgraph-voice-mail-workflow.ts
 │   │   ├── memory/                 # 1단계: 메모리 주소록, 모의 발송
-│   │   ├── call-model.ts           # 3단계: 모델 예외 → 502
+│   │   ├── call-model.ts           # 3단계: 모델 예외를 애플리케이션 오류로 변환
 │   │   ├── gemini/                 # 3단계: 음성 전사
 │   │   ├── openai/                 # 3단계: 추출·검수·보완
 │   │   └── postgres/               # 4단계
@@ -84,7 +84,7 @@ flowchart LR
 | ① 유스케이스 입력 타입 | 오디오 바이트·형식 | `application/schemas.ts` | 1 | 타입은 `z.infer`로 스키마에서 끌어낸다 |
 | ② 그래프 상태·컨텍스트 | 노드가 반환한 값, 실행 컨텍스트 | `infrastructure/graph/state.ts` | 1 | LangGraph가 실행을 멈춘다(우리 코드의 버그) |
 | ③ 유스케이스 명령 | `thread_id` UUID, 빈 오디오 | `application/schemas.ts` | 2 | `InvalidCommandError` → 400 `INVALID_REQUEST` |
-| ④ 모델 응답 | 추출·검수·보완 JSON | `infrastructure/openai/schemas.ts` | 3 | `ModelUnavailableError` → 502 |
+| ④ 모델 응답 | 추출·검수·보완 JSON | `infrastructure/openai/schemas.ts` | 3 | `ModelUnavailableError`, HTTP 502 매핑은 5단계 |
 | ⑤ DB 행 | `contacts` 행의 모양 | `infrastructure/postgres/pg-contact-repository.ts` | 4 | 500 (데이터 문제) |
 | ⑥ 환경 변수 | 키·URL·포트 | `config.ts` | 5 | 서버가 기동하지 않는다 |
 | ⑦ HTTP 폼 | 필드 존재와 타입 | `presentation/http/app.ts` | 5 | 400 `INVALID_FORM` |

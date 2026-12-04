@@ -15,3 +15,10 @@ export class InvalidCommandError extends Error {
         this.name = "InvalidCommandError";
     }
 }
+
+export class ModelUnavailableError extends Error {
+    constructor(message: string, options?: { cause?: unknown }) {
+        super(message, options);
+        this.name = "ModelUnavailableError";
+    }
+}
