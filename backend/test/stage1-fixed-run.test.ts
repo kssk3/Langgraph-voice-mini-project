@@ -55,3 +55,24 @@ test("Zod 검증: 컨텍스트의 오디오가 비어 있으면 그래프가 노
     );
     assert.equal(writer.critiqueCalls, 0);
 });
+
+test("이메일을 모르는 새 수신자는 검수 없이 검토 보류된다", async () => {
+    const writer = new ScriptedMailWriter([4]);
+    const sender = new SimulatedMailSender(() => {});
+    const graph = buildVoiceMailGraph({
+        transcriber: new FixedTranscriber(),
+        writer,
+        contacts: new InMemoryContactRepository(),
+        sender,
+    });
+
+    const result = await graph.invoke(
+        {},
+        { context: { threadId: "t-2", audio: SAMPLE_AUDIO } },
+    );
+
+    assert.equal(result.status, "needs_review");
+    assert.equal(result.contact_status, "unresolved");
+    assert.equal(writer.critiqueCalls, 0);
+    assert.equal(sender.sent.length, 0);
+});

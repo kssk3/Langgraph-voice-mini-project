@@ -31,7 +31,7 @@ export interface CheckpointSummary {
 }
 
 export interface VoiceMailHistory {
-    latest: VoiceMailHistory;
+    latest: VoiceMailSummary;
     completed: boolean;
     checkpoints: CheckpointSummary[];
 }

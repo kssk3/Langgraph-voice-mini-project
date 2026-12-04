@@ -1,6 +1,6 @@
 # 음성 비즈니스 메일 에이전트 구현 계획
 
-**2026-12-03 KST · 1인 학습 프로젝트.** [PROJECT.md](./PROJECT.md)를 과제 명세로 사용한다. 백엔드와 프론트엔드 개발 환경을 각각 마련하고, 프로젝트 소유자가 TypeScript 백엔드를 손코딩한다. 실제 음성 파일과 PostgreSQL을 사용해 API를 확인한 뒤 Next.js 화면 구현을 인계한다. MCP 호출은 독립 모듈 `mcp-server/`(stdio)로 받는다.
+**1인 학습 프로젝트.** [PROJECT.md](./PROJECT.md)를 과제 명세로 사용하고, 프로젝트 소유자가 TypeScript 백엔드를 손코딩한다. Next.js 화면과 독립 모듈 `mcp-server/`(stdio)는 공통 백엔드 API 계약으로 구현했다. 실제 음성, PostgreSQL, Fastify를 백엔드에 연결한 뒤 두 클라이언트와 통합 검증한다. 구현 현황과 재현 명령은 [README](./README.md#현재-구현-상태)에서 확인할 수 있다.
 
 ## 목표와 첫 실습
 
@@ -18,7 +18,7 @@
 | 네이티브 오디오 | Luna의 입력은 텍스트·이미지다. 명세의 네이티브 오디오 입력 실습을 유지하기 위해, 음성 전사는 Google `gemini-3.5-flash-lite`에 WAV/MP3를 인라인으로 보내는 안을 사용한다(2026-12-03 결정). 무료 등급에서 오디오 입력이 가능하며, 무료 등급의 입력은 Google 제품 개선에 사용되므로 실습 녹음에는 가상의 이름·주소를 쓴다. 인라인 요청은 20 MB 미만이어야 하며 API의 5 MiB 한도 안에 들어간다. 전사기는 `@langchain/google-genai`의 `ChatGoogleGenerativeAI`로 구현한 `GeminiTranscriber`이며, 같은 `Transcriber` 포트의 OpenAI `gpt-audio-1.5` 구현은 비교용 선택 항목으로 둔다. Luna만 호출하는 실습은 전사문 예시로 시작한다. [Gemini 오디오 이해](https://ai.google.dev/gemini-api/docs/audio) · [Gemini 모델 목록](https://ai.google.dev/gemini-api/docs/models) · [Gemini API 가격·무료 등급](https://ai.google.dev/gemini-api/docs/pricing) · [LangChain Google GenAI 연동](https://docs.langchain.com/oss/javascript/integrations/chat/google_generative_ai) |
 | 실행 이력과 주소록 | 먼저 `MemorySaver`로 상태 흐름을 익힌다. 이후 Python `AsyncPostgresSaver`에 대응하는 JS `PostgresSaver`로 체크포인트를 남긴다. 애플리케이션 주소록은 `pg`로 관리하는 별도 `contacts` 테이블에 저장한다. [PostgresSaver JavaScript 레퍼런스](https://reference.langchain.com/javascript/langchain-langgraph-checkpoint-postgres/index/PostgresSaver) |
 | API와 화면 | FastAPI를 Fastify 5로, Jinja2를 Next.js App Router로 옮긴다. 터미널 실습에서는 로컬 파일을 읽어 그래프에 전달한다. HTTP에서는 `@fastify/multipart`로 파일 내용과 `thread_id`를 받는다. [Fastify v5 가이드](https://fastify.dev/docs/latest/Guides/Migration-Guide-V5/) · [Next.js TypeScript 설정](https://nextjs.org/docs/app/api-reference/config/typescript) |
-| 보완 한도 | 명세 §4의 분기식은 두 번 보완하면 점수에 관계없이 발송 노드로 이동한다. 같은 절의 발송 노드 설명은 품질 검증 통과를 요구한다. 기본안은 두 번 보완 후에도 3점 이하라면 `needs_review`에 초안과 피드백을 보존하는 것이다. 학습 목적상 분기식을 그대로 재현해야 한다면 조건부 엣지를 연결할 때 기대 결과와 API 상태를 함께 조정한다. |
+| 보완 한도 | 현재 `decideNextStep`은 4점 이상이면 모의 발송하고, 두 번 보완 후에도 3점 이하라면 `needs_review`에 초안과 피드백을 보존한다. 명세 §4의 분기식은 두 번 보완하면 발송 노드로 이동하지만, 같은 절의 발송 노드 설명은 품질 기준 통과를 요구한다. 현재 구현은 발송 노드의 품질 기준을 따른다. |
 
 ## 모듈과 호출 경계
 
@@ -94,7 +94,7 @@ flowchart TD
 | 백엔드 환경 변수 | `backend/.env.example`을 `backend/.env`의 기준으로 사용한다. `DATABASE_URL`, `HOST`, `PORT`, `OPENAI_TEXT_MODEL`, `GEMINI_AUDIO_MODEL`이 설정에 대응한다. 실제 모델을 붙이는 단계에서 자신의 `OPENAI_API_KEY`(텍스트)와 Google AI Studio에서 발급한 `GOOGLE_API_KEY`(음성)를 로컬 파일에 넣는다. |
 | 프론트엔드 환경 변수 | `frontend/.env.example`을 `frontend/.env.local`의 기준으로 사용한다. `BACKEND_BASE_URL`은 Next.js 서버에서 사용하며, OpenAI·Google 키는 백엔드에만 둔다. |
 | PostgreSQL | 루트에서 `docker compose up -d --wait postgres`로 실행하고 `docker compose ps`에서 상태를 확인한다. 체크포인트 테이블은 백엔드가 `PostgresSaver.setup()`을 호출할 때, 주소록 테이블은 주소록 구현 단계에서 생성한다. |
-| 모듈 실행 | `backend/src/main.ts` 작성 후 `npm run dev -w backend`를 사용한다. Next.js의 `src/app`에 레이아웃과 페이지를 추가한 후 `npm run dev -w frontend`를 사용한다. 두 모듈의 `npm run typecheck -w backend`, `npm run typecheck -w frontend`도 각 모듈에 TypeScript 소스가 생긴 뒤 실행한다. |
+| 모듈 실행 | `npm run dev -w frontend`로 화면을 열고, `npm test -w mcp-server`로 가짜 HTTP 백엔드와 stdio 도구 호출을 확인한다. `npm run dev -w backend`는 5단계에서 `backend/src/main.ts`를 연결한 뒤 실행한다. 세 모듈의 타입 검사는 `npm run typecheck --workspaces`로 실행한다. |
 
 ## 백엔드 구현 로드맵
 

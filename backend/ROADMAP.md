@@ -1,6 +1,6 @@
 # 백엔드 구현 로드맵
 
-[PROJECT.md](../PROJECT.md)의 음성 메일 에이전트를 TypeScript와 LangGraph로 직접 구현하는 순서다. 첫 목표는 고정 전사문과 주소록으로 메일 한 건을 모의 발송하는 것이다. 실제 모델, PostgreSQL, REST API를 단계별로 연결하고, 검증한 API를 Next.js 구현에 인계한다.
+[PROJECT.md](../PROJECT.md)의 음성 메일 에이전트를 TypeScript와 LangGraph로 직접 구현하는 순서다. 현재 고정 전사문 모의 발송과 2단계 보완 루프·메모리 이력은 `npm test -w backend`로 재현할 수 있다. 실제 모델, PostgreSQL, REST API를 단계별로 연결한 뒤 Next.js와 MCP를 실제 백엔드에 연결해 검증한다. [현재 구현 상태](../README.md#현재-구현-상태)
 
 환경 확인 명령은 프로젝트 루트에서 실행한다. 구현에 들어가기 전 [로컬 환경 설정](../PLAN.md#로컬-환경)과 [백엔드 4계층 설계](../PLAN.md#백엔드-4계층과-ddd-적용-범위)를 참고한다.
 

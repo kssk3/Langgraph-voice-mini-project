@@ -1,6 +1,6 @@
 # 음성 비즈니스 메일 에이전트 (LangGraph TypeScript 미니 프로젝트)
 
-짧은 한국어 음성 메모를 받아 **수신자·용건·마감 기한**을 뽑고, 주소록을 맞춘 뒤 메일 초안을 쓰는 에이전트입니다. 초안은 스스로 검수하고 보완해서 **모의 발송**합니다. 실제 메일은 보내지 않습니다.
+짧은 한국어 음성 메모에서 **수신자·용건·마감 기한**을 추출해 메일 초안을 검수하고, 기준을 통과한 초안을 **모의 발송**하는 학습 프로젝트입니다. 현재 백엔드 그래프는 고정 전사문과 테스트 대역으로 실행할 수 있습니다.
 
 > 예: "김민수 님께 12월 7일 오후 3시까지 회의 안건을 보내 달라고 요청해 줘" → 수신 주소, 제목·본문, 품질 점수, 보완 횟수, 모의 발송 결과
 
@@ -9,7 +9,7 @@
 - 백엔드 단계별 로드맵: [backend/ROADMAP.md](backend/ROADMAP.md)
 - 백엔드 손코딩 가이드(0~6단계): [backend/docs/handcoding/](backend/docs/handcoding/README.md)
 
-## 전체 흐름
+## 전체 연결 구조
 
 ```mermaid
 flowchart LR
@@ -47,9 +47,12 @@ flowchart TD
 | `4` | 보완 0회, 모의 발송 |
 | `2 → 4` | 보완 1회, 모의 발송 |
 | `2 → 3 → 4` | 보완 2회, 모의 발송 |
-| `2 → 3 → 3` | 보완 2회 후 `needs_review`(발송하지 않음) |
+| `2 → 3 → 3` | 보완 2회 후 `needs_review`, 모의 발송 0건 |
+| 수신 주소를 확인할 수 없음 | 초안 검수 전에 `needs_review`, 모의 발송 0건 |
 
-분기 규칙은 [`review-policy.ts`](backend/src/application/review-policy.ts)의 `decideNextStep` 한 곳에 모았고, `MAX_REFINEMENTS = 2`가 루프를 끝냅니다. 각 실행은 `thread_id`로 구분하며, 체크포인트 이력으로 어떤 노드가 어떤 값을 채웠는지 다시 볼 수 있습니다.
+[`review-policy.ts`](backend/src/application/review-policy.ts)의 `decideNextStep`은 검수 점수와 보완 횟수로 다음 노드를 결정합니다. 한 번의 실행에서 최초 초안과 최대 두 개의 보완본을 검수합니다.
+
+[`LangGraphVoiceMailWorkflow`](backend/src/infrastructure/graph/langgraph-voice-mail-workflow.ts)는 실행 결과를 `VoiceMailSummary`로 바꾸고 `thread_id`별 이력을 제공합니다. 이력의 `latest`는 마지막 결과 요약이며, `checkpoints`는 최신순입니다. 2단계 테스트는 `MemorySaver`로 이력을 확인합니다. 프로세스 재시작 후 조회는 4단계의 PostgreSQL 체크포인트가 필요합니다.
 
 ## 폴더 구조
 
@@ -63,54 +66,50 @@ flowchart TD
 │   ├── test/                테스트 대역(fakes)과 단계별 테스트
 │   ├── scripts/run-fixed.ts 고정 데이터로 그래프를 한 번 돌려 보는 스크립트
 │   └── docs/handcoding/     단계별 손코딩 가이드, 공통 오류 코드
-├── frontend/       Next.js 16 화면 (업로드 → 결과·이력 조회, 샘플 음성 바로 실행)
+├── frontend/       Next.js 16 화면과 API 프록시 (파일·샘플 음성 제출, 결과·이력 조회)
 ├── mcp-server/     MCP stdio 서버 (도구 2개: 처리, 이력 조회)
 ├── compose.yaml    로컬 PostgreSQL 17
 └── PLAN.md · PROJECT.md
 ```
 
-## 현재 구현 상태 (2026-12-03)
+## 현재 구현 상태
 
 | 영역 | 상태 | 확인 방법 |
 | --- | --- | --- |
-| 백엔드 0단계: 환경 | 완료 | `npm ls --workspaces --depth=0` |
-| 백엔드 1단계: 도메인 + 직선 그래프 | 완료 | `npm test -w backend` (2개 통과) |
-| 백엔드 2단계: 보완 루프 | **진행 중** — 노드·조건부 엣지·유스케이스 작성. `langgraph-voice-mail-workflow.ts`와 2단계 테스트는 아직 없음 | 타입체크 통과 |
-| 백엔드 3~5단계: 실제 모델, PostgreSQL, REST API | 예정 | — |
-| 프론트엔드 | 구현 완료 (백엔드 API 계약 기준) | `npm run typecheck -w frontend` |
-| MCP 서버 | 구현 완료 (가짜 백엔드로 검증) | `npm test -w mcp-server` (10개 통과) |
+| 백엔드 0단계 · 개발 환경 | npm 워크스페이스 3개와 PostgreSQL Compose 설정 | `npm ls --workspaces --depth=0` |
+| 백엔드 1단계 · 고정 입력 | 테스트 대역으로 수신자 매칭, 초안 검수, 모의 발송 재현 | `npm test -w backend` |
+| 백엔드 2단계 · 보완 루프와 이력 | 조건부 분기, 보완 한도, 검토 보류, 메모리 체크포인트 이력 구현 | `npm test -w backend` (1~2단계 9개) |
+| 백엔드 3~5단계 · 모델, PostgreSQL, REST API | 실습 단계 예정 | [백엔드 구현 로드맵](backend/ROADMAP.md) |
+| 프론트엔드 | 업로드·샘플 실행·결과·이력 화면과 HTTP 프록시 구현 | `npm run typecheck -w frontend` |
+| MCP 서버 | 처리·이력 도구 구현, 가짜 HTTP 백엔드와 stdio 통신 검증 | `npm test -w mcp-server` (10개) |
 
-백엔드 REST API(5단계)가 아직 없으므로, 지금은 화면과 MCP 서버를 실제 백엔드에 연결해 끝까지 돌릴 수 없습니다. 화면은 백엔드가 꺼져 있으면 `BACKEND_UNAVAILABLE` 안내를 보여 주고, MCP 서버는 테스트 안의 가짜 HTTP 백엔드로 계약을 검증합니다.
+현재 음성 메일의 분기와 이력은 백엔드 테스트로 재현할 수 있습니다. 화면과 MCP의 실제 음성 처리 요청은 5단계 REST API가 제공된 뒤 연결합니다. 백엔드 연결에 실패하면 두 클라이언트는 `BACKEND_UNAVAILABLE` 오류를 표시합니다.
 
 ## 실행
 
-Node.js 24(`.nvmrc`)와 npm 11이 필요합니다.
+Node.js 24(`.nvmrc`)와 npm 11을 사용합니다. 명령은 프로젝트 루트에서 실행합니다.
 
 ```bash
-npm install
+npm ci
 ```
 
-```bash
-cp backend/.env.example backend/.env
-```
-
-```bash
-cp frontend/.env.example frontend/.env.local
-```
+고정 입력 데모와 테스트는 환경 파일, API 키, PostgreSQL 없이 실행할 수 있습니다. Next.js와 MCP는 기본 백엔드 주소 `http://127.0.0.1:4000`을 사용합니다. 주소 변경은 `BACKEND_BASE_URL`로 설정합니다.
 
 | 명령 | 하는 일 |
 | --- | --- |
 | `npm test -w backend` | 그래프를 테스트 대역으로 실행 (모델·DB 불필요) |
-| `npx tsx backend/scripts/run-fixed.ts` | 고정 전사문으로 그래프를 한 번 돌려 결과 출력 |
+| `node --import tsx backend/scripts/run-fixed.ts` | 기본 점수 `4`로 실행해 노드별 상태 변경과 모의 발송 출력 |
+| `node --import tsx backend/scripts/run-fixed.ts 2,3,3` | 두 번 보완한 뒤 `hold_for_review`로 종료하는 흐름 출력 |
+| `npm run typecheck --workspaces` | 백엔드·프런트엔드·MCP 타입 검사 |
 | `npm run dev -w frontend` | 화면 실행 → http://127.0.0.1:3000 |
 | `npm test -w mcp-server` | MCP 서버를 자식 프로세스로 띄워 stdio로 검증 |
-| `docker compose up -d` | 4단계용 로컬 PostgreSQL (127.0.0.1:5433) |
+| `docker compose up -d --wait postgres` | 4단계 실습용 PostgreSQL 시작 (127.0.0.1:5433) |
 
 MCP 클라이언트 등록 방법은 [mcp-server/README.md](mcp-server/README.md)에 있습니다.
 
 ## 비밀 값과 gitleaks
 
-- API 키는 `backend/.env`, `frontend/.env.local`에만 넣습니다. 두 파일은 `.gitignore`로 빠지고, 저장소에는 빈 값의 `.env.example`만 올라갑니다.
+- 모델 API 키는 3단계 실습에서 `backend/.env`에 둡니다. `frontend/.env.local`에는 필요할 때 `BACKEND_BASE_URL`을 설정합니다. 저장소의 [백엔드 예시](backend/.env.example)와 [프런트엔드 예시](frontend/.env.example)에는 공개 가능한 로컬 설정과 키 자리표시자가 들어 있습니다.
 - [`.gitleaks.toml`](.gitleaks.toml): gitleaks 기본 규칙에 `.env` 파일 커밋, 개인 메일 주소, 휴대전화 번호 검사를 더했습니다. `compose.yaml`의 로컬 전용 DB 비밀번호는 허용 목록에 있습니다.
 - 커밋 전 검사: 클론한 뒤 한 번 아래 명령으로 훅을 켜면, 스테이징된 변경에 비밀 값이 있을 때 커밋이 막힙니다.
 
