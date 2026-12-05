@@ -1,6 +1,6 @@
 # 음성 비즈니스 메일 에이전트 구현 계획
 
-**1인 학습 프로젝트.** [PROJECT.md](./PROJECT.md)를 과제 명세로 사용하고, 프로젝트 소유자가 TypeScript 백엔드를 손코딩한다. 고정 그래프, 모델 어댑터, Next.js 화면과 독립 모듈 `mcp-server/`(stdio)를 작성했다. 실제 모델 응답을 확인하고 모델·PostgreSQL·Fastify를 조립한 뒤 두 클라이언트와 통합 검증한다. 구현 현황과 재현 명령은 [README](./README.md#현재-구현-상태)에서 확인할 수 있다.
+**1인 학습 프로젝트.** [PROJECT.md](./PROJECT.md)를 과제 명세로 사용하고, 프로젝트 소유자가 TypeScript 백엔드를 손코딩한다. 고정 그래프, 모델 어댑터, PostgreSQL·Fastify 조립, Next.js 화면과 독립 모듈 `mcp-server/`(stdio)를 작성했다. 실제 모델·서버·PostgreSQL 검증은 마쳤고([backend/HANDOFF.md](./backend/HANDOFF.md)), 두 클라이언트와의 통합 검증이 남아 있다. 구현 현황과 재현 명령은 [README](./README.md#현재-구현-상태)에서 확인할 수 있다.
 
 ## 목표와 첫 실습
 
@@ -94,7 +94,7 @@ flowchart TD
 | 백엔드 환경 변수 | `backend/.env.example`을 `backend/.env`의 기준으로 사용한다. `DATABASE_URL`, `HOST`, `PORT`, `OPENAI_TEXT_MODEL`, `GEMINI_AUDIO_MODEL`이 설정에 대응한다. 실제 모델을 붙이는 단계에서 자신의 `OPENAI_API_KEY`(텍스트)와 Google AI Studio에서 발급한 `GOOGLE_API_KEY`(음성)를 로컬 파일에 넣는다. |
 | 프론트엔드 환경 변수 | `frontend/.env.example`을 `frontend/.env.local`의 기준으로 사용한다. `BACKEND_BASE_URL`은 Next.js 서버에서 사용하며, OpenAI·Google 키는 백엔드에만 둔다. |
 | PostgreSQL | 루트에서 `docker compose up -d --wait postgres`로 실행하고 `docker compose ps`에서 상태를 확인한다. 체크포인트 테이블은 백엔드가 `PostgresSaver.setup()`을 호출할 때, 주소록 테이블은 주소록 구현 단계에서 생성한다. |
-| 모듈 실행 | `npm run dev -w frontend`로 화면을 열고, `npm test -w mcp-server`로 가짜 HTTP 백엔드와 stdio 도구 호출을 확인한다. `npm run dev -w backend`는 5단계에서 `backend/src/main.ts`를 연결한 뒤 실행한다. 세 모듈의 타입 검사는 `npm run typecheck --workspaces`로 실행한다. |
+| 모듈 실행 | `npm run dev -w frontend`로 화면을 열고, `npm test -w mcp-server`로 가짜 HTTP 백엔드와 stdio 도구 호출을 확인한다. `npm run dev -w backend`는 `backend/src/main.ts`의 서버를 띄운다(모델 키와 PostgreSQL 필요). 세 모듈의 타입 검사는 `npm run typecheck --workspaces`로 실행한다. |
 
 ## 백엔드 구현 로드맵
 

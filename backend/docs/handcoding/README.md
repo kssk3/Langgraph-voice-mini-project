@@ -4,7 +4,7 @@
 
 ## 이 가이드를 쓰는 방법
 
-현재 저장소에서 1~2단계는 `npm test -w backend`로 확인할 수 있다. 3단계에는 모델 어댑터와 개별 실습 스크립트가 있다. 실제 모델 응답을 확인하는 명령은 [3단계 확인하기](./03-real-model.md#확인하기)에 있다. 4단계 이후의 예시는 해당 단계에서 작성할 참고 코드다. 저장소의 연동 상태는 [현재 구현 상태](../../../README.md#현재-구현-상태)를 참고한다.
+현재 저장소에는 0~5단계의 구현이 모두 있고 `npm test -w backend`로 확인할 수 있다(4단계 PostgreSQL 테스트는 `TEST_DATABASE_URL`이 필요하다). 실제 모델 응답을 확인하는 명령은 [3단계 확인하기](./03-real-model.md#확인하기)에 있고, 서버를 띄워 확인한 요청·응답과 한계는 [HANDOFF.md](../../HANDOFF.md)에 있다. 저장소의 연동 상태는 [현재 구현 상태](../../../README.md#현재-구현-상태)를 참고한다.
 
 1. **단계 문서를 위에서 아래로** 따라간다. 파일 순서는 "의존받는 쪽 먼저"(도메인 → 애플리케이션 → 인프라 → 테스트)로 정렬했다. 그래서 각 파일을 다 쓴 시점에 `npm run typecheck -w backend`가 통과해야 한다.
 2. 복사·붙여넣기보다 **직접 타이핑**한다. 각 코드 위의 설명을 먼저 읽고, 타이핑하면서 "이 줄이 없으면 무엇이 깨질까"를 생각해 본다.
@@ -127,4 +127,25 @@ Zod를 쓰지 않는 곳도 일부러 정했다.
 | 4단계 | tsc 통과 · 누적 테스트 10개 통과 (별도 scratch DB에서 실제 PostgreSQL 사용) |
 | 5단계 | tsc 통과 · 누적 테스트 15개 통과 + 실제 서버 기동 후 curl로 400(`INVALID_REQUEST`·`INVALID_FORM`)·415·404 확인 |
 
-**확인하지 않은 것:** OpenAI·Gemini 실제 호출(전사·추출·검수·보완)은 실행하지 않았다. 요청 형식(OpenAI `/v1/responses`의 `json_schema`, Gemini `generateContent`의 `inlineData`, OpenAI `input_audio`)과 전사 응답 파싱은 네트워크를 가로채 오프라인으로 확인했다. Luna가 실제로 스키마를 지키는지와 프롬프트 품질은 3단계에서 직접 확인해야 한다.
+**2026-12-03 시점에 확인하지 않은 것:** OpenAI·Gemini 실제 호출(전사·추출·검수·보완)은 실행하지 않았고, 요청 형식과 전사 응답 파싱은 네트워크를 가로채 오프라인으로만 확인했다. 아래 절이 이를 실제 호출로 대체한다.
+
+## 실제 호출 검증 (2026-12-05)
+
+실제 `gpt-6-luna`, `gemini-3.5-flash-lite`, Docker PostgreSQL 17, 실제 Fastify 서버로 확인했다. 요청·응답 원문과 한계는 [HANDOFF.md](../../HANDOFF.md)에 있다.
+
+| 확인 | 결과 |
+| --- | --- |
+| 3단계 ① 추출·검수 (`try-extract.ts`) | 수신자 `김민수`, 기한이 원문과 일치, 점수 1~5 정수. 처음에는 `temperature: 0` 때문에 400이었다(아래 "문서 코드에서 고친 것") |
+| 3단계 ② Gemini 전사 (`try-transcribe.ts`) | 샘플 WAV가 녹음과 일치하게 전사됨. 같은 파일도 실행마다 "안건"이 "한 건"으로 달리 전사될 수 있음 |
+| 3단계 ③ 보완 (`refine`) | 제목·본문이 바뀌고 기한 필드와 본문 속 기한 문구가 유지됨 |
+| 5단계 HTTP | 200 `needs_review`, 200 `simulated_sent`(`created`), 200 `simulated_sent`(`matched`), 이력 200, 409, 415, 400, 404 |
+| 4단계 재시작 | 서버 재시작 후 같은 `thread_id` 이력을 읽고 중복 ID는 여전히 409 |
+
+**문서 코드에서 고친 것** (오프라인 검증으로는 드러나지 않았다)
+
+1. `OpenAiMailWriter`의 `temperature: 0` 제거: `gpt-6-luna`가 `400 Unsupported parameter: 'temperature'`로 거부한다.
+2. `EmailAddress`의 정규식을 ASCII 규칙으로 변경: 한국어 음성에서 `민수@example.com`이 전사되자 도메인은 받아들였고 그래프 상태의 `z.email()`이 거부했다. `sync_contacts`가 주소록에 먼저 저장한 뒤 실패해서, 잘못된 연락처가 남아 같은 이름의 이후 요청이 모두 500이 됐다.
+
+**추가한 테스트** (누적 33개): `contact-resolution.test.ts`는 주소록 분기(`matched`·`created`·`updated`·`unresolved` 여러 경우)와 위 2번 회귀를, `stage5-error-paths.test.ts`는 처리 중 ID 예약(409), 502, 500 응답에 내부 문구가 실리지 않는 것을 확인한다. 같은 파일의 한 테스트는 `audio`가 아닌 이름의 파일 필드가 무응답이 아니라 400이 되는지, `stage4-pool-errors.test.ts`는 유휴 연결이 끊겨도 프로세스가 죽지 않는지 확인한다(둘 다 `claude-review` 지적을 재현한 회귀 테스트).
+
+**아직 확인하지 않은 것:** 비교용 `OpenAiTranscriber`(`gpt-audio-1.5`) 실호출, Next.js·MCP를 실제 백엔드에 연결한 통합, 점수 3점 이하로 보완 루프가 도는 실제 모델 실행.

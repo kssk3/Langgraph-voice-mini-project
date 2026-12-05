@@ -1,6 +1,6 @@
 # 백엔드 구현 로드맵
 
-[PROJECT.md](../PROJECT.md)의 음성 메일 에이전트를 TypeScript와 LangGraph로 직접 구현하는 순서다. 현재 고정 전사문 모의 발송과 2단계 보완 루프·메모리 이력은 `npm test -w backend`로 재현할 수 있다. 3단계의 모델 어댑터와 개별 실습 스크립트도 작성되어 있다. 실제 모델 응답을 확인한 뒤 PostgreSQL과 Fastify를 조립하고 Next.js와 MCP를 실제 백엔드에 연결해 검증한다. [현재 구현 상태](../README.md#현재-구현-상태)
+[PROJECT.md](../PROJECT.md)의 음성 메일 에이전트를 TypeScript와 LangGraph로 직접 구현하는 순서다. 0~5단계는 구현과 검증을 마쳤다. 고정 전사문 모의 발송과 보완 루프·이력은 `npm test -w backend`로, PostgreSQL 재시작 이력은 `TEST_DATABASE_URL`을 준 테스트로, 실제 모델·서버·DB 흐름은 `npm run dev -w backend`로 재현한다(2026-12-05 실제 확인, 사례와 한계는 [HANDOFF.md](./HANDOFF.md)). 남은 단계는 6단계의 Next.js·MCP 클라이언트 통합 검증이다. [현재 구현 상태](../README.md#현재-구현-상태)
 
 환경 확인 명령은 프로젝트 루트에서 실행한다. 구현에 들어가기 전 [로컬 환경 설정](../PLAN.md#로컬-환경)과 [백엔드 4계층 설계](../PLAN.md#백엔드-4계층과-ddd-적용-범위)를 참고한다.
 
