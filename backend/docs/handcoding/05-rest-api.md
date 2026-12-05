@@ -53,7 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 // 코드가 상태 코드를 결정하므로, 같은 코드가 다른 상태로 나가는 일이 없다.
 export const ERROR_STATUS = {
   INVALID_FORM: 400, // multipart 필드 누락·타입 오류 (HTTP 폼 스키마)
-  INVALID_REQUEST: 400, // 유스케이스 규칙 위반: thread_id가 UUID가 아님, 빈 오디오
+  INVALID_REQUEST: 400, // 유스케이스 규칙 위반: thread_id가 UUID가 아님 (HTTP의 빈 파일은 형식 판별에서 415)
   BAD_REQUEST: 400, // Fastify가 거절한 요청 (지원하지 않는 Content-Type 등)
   THREAD_NOT_FOUND: 404, // 저장된 실행 이력이 없음
   DUPLICATE_THREAD: 409, // 이미 사용했거나 처리 중인 thread_id
@@ -117,7 +117,7 @@ export function detectAudioFormat(bytes: Uint8Array): AudioFormat | null {
 
 ### 5. `backend/src/presentation/http/app.ts` — 새 파일
 
-**Zod 경계 ⑦: HTTP 폼.** HTTP 계층은 *모양*(두 필드가 있고 `thread_id`는 문자열, `audio`는 Buffer)만 `ProcessFormSchema`로 보고, UUID 같은 *규칙*은 유스케이스에 맡긴다. 오류 처리기는 `toHttpError()` 한 함수에서 계층별 오류를 공통 코드로 바꾸고, **ZodError를 전역으로 400에 묶지 않는다**. 모델 응답이나 DB 행 검증 실패까지 클라이언트 잘못(400)으로 보이게 되기 때문이다. `buildApp()`은 `listen()`하지 않은 앱을 돌려준다. 그래서 테스트가 `app.inject()`로 포트 없이 요청을 보낼 수 있다. `request.parts()`로 필드 순서와 상관없이 `thread_id`와 `audio`를 받는다. **검증을 모두 통과한 요청만** 유스케이스를 호출한다.
+**Zod 경계 ⑦: HTTP 폼.** HTTP 계층은 *모양*(두 필드가 있고 `thread_id`는 문자열, `audio`는 Buffer)만 `ProcessFormSchema`로 보고, UUID 같은 *규칙*은 유스케이스에 맡긴다. 오류 처리기는 `toHttpError()` 한 함수에서 계층별 오류를 공통 코드로 바꾸고, **ZodError를 전역으로 400에 묶지 않는다**. 모델 응답이나 DB 행 검증 실패까지 클라이언트 잘못(400)으로 보이게 되기 때문이다. `buildApp()`은 `listen()`하지 않은 앱을 돌려준다. 그래서 테스트가 `app.inject()`로 포트 없이 요청을 보낼 수 있다. `request.parts()`로 필드 순서와 상관없이 `thread_id`와 `audio`를 받는다. `audio`가 아닌 이름의 파일 파트(예: `-F file=@memo.wav`)도 `toBuffer()`로 읽어서 버린다. 읽지 않은 파일 스트림이 남으면 순회가 끝나지 않아 400이 아니라 **무응답**이 된다(리뷰에서 실제 HTTP로 재현했다). **검증을 모두 통과한 요청만** 유스케이스를 호출한다.
 
 ```ts
 import multipart from "@fastify/multipart";
@@ -161,6 +161,9 @@ export function buildApp(deps: AppDeps, options: { logger?: boolean } = {}): Fas
         raw.audio = await part.toBuffer(); // 한도를 넘으면 여기서 RequestFileTooLargeError
       } else if (part.type === "field" && part.fieldname === "thread_id") {
         raw.thread_id = part.value;
+      } else if (part.type === "file") {
+        // 이름이 다른 파일도 끝까지 읽어야 다음 파트로 넘어간다. 읽지 않으면 요청이 응답 없이 멈춘다.
+        await part.toBuffer();
       }
     }
 
@@ -223,11 +226,10 @@ function toHttpError(error: unknown, FileTooLarge: new (...args: never[]) => Err
 
 ### 6. `backend/src/main.ts` — 새 파일
 
-조립 지점(composition root). 실제 구현을 만드는 곳은 여기 하나뿐이다. 전사는 Gemini, 추출·검수·보완은 OpenAI로 **공급자를 섞어** 조립한다. 체크포인터와 주소록이 **풀 하나를 공유**하므로 종료 때 `pool.end()` 한 번이면 된다. 순서: `setup()` → 그래프 컴파일 → `listen()`.
+조립 지점(composition root). 실제 구현을 만드는 곳은 여기 하나뿐이다. 전사는 Gemini, 추출·검수·보완은 OpenAI로 **공급자를 섞어** 조립한다. 체크포인터와 주소록이 **풀 하나를 공유**하므로 종료 때 `pool.end()` 한 번이면 된다. 풀은 [4단계의 `createPool()`](./04-postgres.md)로 만든다. 'error' 리스너가 없으면 놀고 있는 연결이 끊길 때 프로세스가 죽는다. 순서: `setup()` → 그래프 컴파일 → `listen()`.
 
 ```ts
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
-import pg from "pg";
 import { GetVoiceMailHistory } from "./application/get-voice-mail-history.js";
 import { ProcessVoiceMail } from "./application/process-voice-mail.js";
 import { loadConfig } from "./config.js";
@@ -236,12 +238,16 @@ import { buildVoiceMailGraph } from "./infrastructure/graph/build-graph.js";
 import { LangGraphVoiceMailWorkflow } from "./infrastructure/graph/langgraph-voice-mail-workflow.js";
 import { SimulatedMailSender } from "./infrastructure/memory/simulated-mail-sender.js";
 import { OpenAiMailWriter } from "./infrastructure/openai/openai-mail-writer.js";
+import { createPool } from "./infrastructure/postgres/create-pool.js";
 import { PgContactRepository } from "./infrastructure/postgres/pg-contact-repository.js";
 import { buildApp } from "./presentation/http/app.js";
 
 // 조립 지점(composition root): 실제 구현을 여기서만 생성해 주입한다.
 const config = loadConfig();
-const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+const pool = createPool(config.DATABASE_URL, (error) => {
+  // 놀고 있던 연결이 끊긴 경우. 다음 요청에서 풀이 새 연결을 만든다.
+  console.error("PostgreSQL 유휴 연결 오류:", error.message);
+});
 
 const checkpointer = new PostgresSaver(pool);
 await checkpointer.setup();
