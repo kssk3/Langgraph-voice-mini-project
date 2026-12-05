@@ -34,12 +34,15 @@ export class DomainError extends Error {
 
 ### 2. `backend/src/domain/email-address.ts` — 새 파일
 
-생성자를 `private`으로 막고 `create()`만 열어 두면 **형식이 틀린 주소는 객체로 존재할 수 없다**(값 객체). 비교는 문자열 `===` 대신 `equals()`로 한다.
+생성자를 `private`으로 막고 `create()`만 열어 두면 **형식이 틀린 주소는 객체로 존재할 수 없다**(값 객체). 비교는 문자열 `===` 대신 `equals()`로 한다. 정규식은 느슨하게 `^[^\s@]+@…`로 쓰기 쉽지만, 그러면 한글 로컬 파트 같은 주소를 도메인이 받아들이고 나중에 그래프 상태의 `z.email()`이 거부한다. 도메인이 받는 값은 상태에도 실려야 하므로 두 규칙을 맞춘다.
 
 ```ts
 import { DomainError } from "./domain-error.js";
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 그래프 상태의 z.email()과 같은 ASCII 규칙이다. 도메인이 더 느슨하면 주소록에 저장된 뒤
+// 체크포인트 검증에서 실패해 이후 요청이 모두 500이 된다(실제 음성 전사의 "민수@example.com"에서 발생).
+const EMAIL_PATTERN =
+  /^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
 
 export class EmailAddress {
   private constructor(readonly value: string) {}

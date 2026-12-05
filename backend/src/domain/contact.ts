@@ -10,7 +10,7 @@ export class Contact {
     static create(name: string, email: string): Contact {
         const trimmed = name.trim();
         if (trimmed.length === 0) {
-            throw new DomainError("연락처 이름이 비어 있습니다.");
+            throw new DomainError("연락처 이름이 비어 있다");
         }
         return new Contact(trimmed, EmailAddress.create(email));
     }

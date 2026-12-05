@@ -13,7 +13,7 @@ export class EmailDraft {
         deadline: string | null,
     ): EmailDraft {
         if (subject.trim().length === 0 || body.trim().length === 0) {
-            throw new DomainError("메일 제목과 본문이 비어 있을 수 없습니다.");
+            throw new DomainError("메일 제목과 본문은 비어 있을 수 없다");
         }
         return new EmailDraft(subject.trim(), body.trim(), deadline);
     }

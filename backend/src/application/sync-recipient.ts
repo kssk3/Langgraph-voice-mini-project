@@ -29,7 +29,7 @@ export async function syncRecipient(
             mentioned = EmailAddress.create(facts.mentionedEmail);
         } catch (error) {
             if (error instanceof DomainError) {
-                return unresolved("음성에 나온 이메일 형식이 잘 못됐습니다.");
+                return unresolved("음성에 나온 이메일 형식이 잘못됐다");
             }
             throw error;
         }
@@ -38,7 +38,7 @@ export async function syncRecipient(
     const found = await contacts.findByName(facts.recipientName);
 
     if (found.length > 1)
-        return unresolved("같은 이름의 연락처가 여러 명입니다.");
+        return unresolved("같은 이름의 연락처가 여러 명이다");
 
     if (found.length === 0) {
         if (!mentioned) return unresolved("새 수신자의 이메일을 알 수 없다");

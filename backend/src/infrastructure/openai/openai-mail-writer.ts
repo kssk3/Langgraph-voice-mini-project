@@ -19,10 +19,10 @@ export class OpenAiMailWriter implements MailWriter {
     ) {}
 
     static async create(modelName: string): Promise<OpenAiMailWriter> {
+        // gpt-6-luna는 temperature 파라미터를 받지 않는다(넣으면 400 unsupported_parameter).
         const model = await initChatModel(modelName, {
             modelProvider: "openai",
             useResponsesApi: true,
-            temperature: 0,
         });
         return new OpenAiMailWriter(model);
     }

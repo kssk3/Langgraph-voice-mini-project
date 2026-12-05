@@ -83,7 +83,7 @@ export const RevisionSchema = z.object({
 
 ### 4. `backend/src/infrastructure/openai/openai-mail-writer.ts` — 새 파일
 
-`initChatModel(이름, { modelProvider: "openai", useResponsesApi: true })`가 Luna를 Responses API로 부른다. `withStructuredOutput(Zod)`는 응답을 Zod로 파싱하므로 **모델 출력도 런타임에 검증**된다. 오프라인에서 요청 본문을 가로채 보면 `/v1/responses`로 `json_schema` 형식이 전송된다.
+`initChatModel(이름, { modelProvider: "openai", useResponsesApi: true })`가 Luna를 Responses API로 부른다. `withStructuredOutput(Zod)`는 응답을 Zod로 파싱하므로 **모델 출력도 런타임에 검증**된다. 오프라인에서 요청 본문을 가로채 보면 `/v1/responses`로 `json_schema` 형식이 전송된다. 실제 호출(2026-12-05)에서 `temperature: 0`을 넣었더니 Luna가 `400 Unsupported parameter: 'temperature'`로 거부했다. 오프라인 검증으로는 드러나지 않는 종류의 오류라서 옵션을 넣지 않는다.
 
 ```ts
 import { initChatModel } from "langchain";
@@ -108,7 +108,7 @@ export class OpenAiMailWriter implements MailWriter {
     const model = await initChatModel(modelName, {
       modelProvider: "openai",
       useResponsesApi: true,
-      temperature: 0,
+      // gpt-6-luna는 temperature를 받지 않는다. 넣으면 400 unsupported_parameter다.
     });
     return new OpenAiMailWriter(model);
   }
@@ -332,6 +332,7 @@ node --env-file=backend/.env --import tsx backend/scripts/try-transcribe.ts fron
 
 ## 자주 막히는 곳
 
+- **`400 Unsupported parameter: 'temperature'`**: `gpt-6-luna`에 `temperature`를 넘겼다. `OpenAiMailWriter.create()`의 옵션에서 지운다. 비교용 `OpenAiTranscriber`(`gpt-audio-1.5`)도 같은 옵션을 쓰는데, 실호출하지 않아 같은 오류가 나는지는 확인하지 못했다.
 - **오디오를 보냈는데 OpenAI가 400으로 거부**: 오디오 블록을 `content`에 넣었다. `contentBlocks`로 옮긴다.
 - **MP3인데 WAV로 처리됨**: MIME 타입을 `audio/mpeg`로 넘겼다. `audio/mp3`로 고정한다.
 - **`OPENAI_API_KEY` / `GOOGLE_API_KEY` 누락**: 프로젝트 루트에서 `--env-file=backend/.env`를 지정했는지, 해당 파일의 키 값이 비어 있지 않은지 확인한다.

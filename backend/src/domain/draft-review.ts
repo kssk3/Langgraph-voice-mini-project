@@ -11,7 +11,7 @@ export class DraftReview {
     static create(score: number, feedback: string): DraftReview {
         if (!Number.isInteger(score) || score < 1 || score > 5) {
             throw new DomainError(
-                `검수 점수는 1 ~ 5 정수여야 합니다: ${score}`,
+                `검수 점수는 1~5 정수여야 한다: ${score}`,
             );
         }
 
