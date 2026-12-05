@@ -152,6 +152,65 @@ test(
 );
 ```
 
+### 3. `backend/src/infrastructure/postgres/create-pool.ts` — 새 파일
+
+체크포인터와 주소록이 함께 쓰는 풀을 만드는 곳이다. 풀 안에서 **놀고 있는 연결**이 DB 재시작이나 네트워크 문제로 끊기면 `pg-pool`이 `'error'` 이벤트를 내보낸다. 리스너가 없으면 처리되지 않은 이벤트로 **프로세스가 죽는다**. 진행 중인 쿼리의 실패는 이 경로가 아니라 쿼리의 rejection으로 오고, 5단계의 오류 처리기가 500으로 바꾼다. 리스너를 `main.ts`에 한 줄로 넣어도 되지만, 함수로 분리해야 테스트가 실제 연결을 끊어 볼 수 있다.
+
+```ts
+import pg from "pg";
+
+export function createPool(connectionString: string, onError: (error: Error) => void): pg.Pool {
+  const pool = new pg.Pool({ connectionString });
+  pool.on("error", onError);
+  return pool;
+}
+```
+
+### 4. `backend/test/stage4-pool-errors.test.ts` — 새 파일
+
+풀이 가진 유휴 연결을 DB 쪽에서 `pg_terminate_backend`로 끊고, 오류가 리스너로 전달되며 풀이 새 연결로 계속 동작하는지 확인한다. 리스너를 빼면 이 테스트가 실패한다. `TEST_DATABASE_URL`이 있을 때만 실행된다.
+
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import pg from "pg";
+import { createPool } from "../src/infrastructure/postgres/create-pool.js";
+
+const DATABASE_URL = process.env.TEST_DATABASE_URL;
+
+test(
+  "유휴 연결이 끊겨도 프로세스는 죽지 않고 오류를 보고하며 풀은 계속 쓸 수 있다",
+  { skip: DATABASE_URL ? false : "TEST_DATABASE_URL 없음", timeout: 10_000 },
+  async () => {
+    const errors: Error[] = [];
+    const pool = createPool(DATABASE_URL as string, (error) => {
+      errors.push(error);
+    });
+    const admin = new pg.Client({ connectionString: DATABASE_URL });
+
+    try {
+      const client = await pool.connect();
+      const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+      client.release(); // 이제 풀 안에서 유휴 상태다.
+
+      await admin.connect();
+      await admin.query("SELECT pg_terminate_backend($1)", [rows[0].pid]);
+
+      for (let i = 0; i < 50 && errors.length === 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      assert.equal(errors.length, 1); // 오류가 리스너로 전달됐다.
+      const alive = await pool.query("SELECT 1 AS ok"); // 죽은 연결은 버려지고 새 연결로 처리한다.
+      assert.equal(alive.rows[0].ok, 1);
+    } finally {
+      await admin.end();
+      await pool.end();
+    }
+  },
+);
+```
+
 ## 확인하기
 
 ```bash
